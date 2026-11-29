@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: me-and-me-private-chat
+    runtime: node
+    plan: starter
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    disk:
+      name: me-and-me-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: DB_PATH
+        value: /var/data/chat.sqlite
+      - key: CHAT_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true

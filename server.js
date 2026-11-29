@@ -1,0 +1,158 @@
+const express = require("express");
+const http = require("http");
+const path = require("path");
+const fs = require("fs");
+const crypto = require("crypto");
+const session = require("express-session");
+const SQLiteStore = require("connect-sqlite3")(session);
+const Database = require("better-sqlite3");
+const multer = require("multer");
+const { Server } = require("socket.io");
+const { rateLimit } = require("express-rate-limit");
+
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server);
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, "data");
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(DATA_DIR, "uploads");
+const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, "chat.sqlite");
+const CHAT_PASSWORD = process.env.CHAT_PASSWORD;
+const SESSION_SECRET = process.env.SESSION_SECRET;
+
+if (!CHAT_PASSWORD || CHAT_PASSWORD.length < 8) {
+  console.error("Set CHAT_PASSWORD to a value at least 8 characters long.");
+  process.exit(1);
+}
+if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
+  console.error("Set SESSION_SECRET to a random string at least 32 characters long.");
+  process.exit(1);
+}
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+const db = new Database(DB_PATH);
+db.pragma("journal_mode = WAL");
+db.exec(`
+  CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK(kind IN ('text','photo')),
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+`);
+const getMessages = db.prepare("SELECT id, kind, body, created_at FROM messages ORDER BY id DESC LIMIT 200");
+const insertMessage = db.prepare("INSERT INTO messages (kind, body, created_at) VALUES (?, ?, ?)");
+
+app.set("trust proxy", 1);
+app.use(express.json({ limit: "20kb" }));
+const sessionMiddleware = session({
+  store: new SQLiteStore({ db: "sessions.sqlite", dir: DATA_DIR, concurrentDB: true }),
+  secret: SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  name: "meandme.sid",
+  cookie: {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: 7 * 24 * 60 * 60 * 1000
+  }
+});
+app.use(sessionMiddleware);
+
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Please wait 15 minutes and try again." }
+});
+const requireAuth = (req, res, next) => {
+  if (req.session && req.session.allowed === true) return next();
+  return res.status(401).json({ error: "Please unlock the room first." });
+};
+
+app.use(express.static(path.join(__dirname, "public")));
+app.get("/api/session", (req, res) => res.json({ unlocked: req.session.allowed === true }));
+app.post("/api/login", loginLimiter, (req, res) => {
+  const supplied = String(req.body.password || "");
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(CHAT_PASSWORD);
+  const match = a.length === b.length && crypto.timingSafeEqual(a, b);
+  if (!match) return res.status(401).json({ error: "That password isn't correct." });
+  req.session.regenerate(err => {
+    if (err) return res.status(500).json({ error: "Could not start a secure session." });
+    req.session.allowed = true;
+    req.session.save(err2 => {
+      if (err2) return res.status(500).json({ error: "Could not save your session." });
+      res.json({ ok: true });
+    });
+  });
+});
+app.post("/api/logout", (req, res) => {
+  req.session.destroy(() => {
+    res.clearCookie("meandme.sid", { sameSite: "strict", secure: process.env.NODE_ENV === "production" });
+    res.json({ ok: true });
+  });
+});
+app.get("/api/messages", requireAuth, (req, res) => {
+  res.json(getMessages.all().reverse());
+});
+
+const storage = multer.diskStorage({
+  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    cb(null, crypto.randomUUID() + ext);
+  }
+});
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype)) {
+      return cb(new Error("Please choose a JPG, PNG, WEBP or GIF image."));
+    }
+    cb(null, true);
+  }
+});
+app.post("/api/photos", requireAuth, (req, res, next) => {
+  upload.single("photo")(req, res, err => {
+    if (err) return res.status(400).json({ error: err.message || "Upload failed." });
+    next();
+  });
+}, (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Choose an image first." });
+  const url = "/uploads/" + req.file.filename;
+  const createdAt = new Date().toISOString();
+  const result = insertMessage.run("photo", url, createdAt);
+  const message = { id: Number(result.lastInsertRowid), kind: "photo", body: url, created_at: createdAt };
+  io.to("private-room").emit("message:new", message);
+  res.json(message);
+});
+app.use("/uploads", requireAuth, express.static(UPLOAD_DIR, {
+  fallthrough: false,
+  setHeaders: (res) => res.setHeader("Cache-Control", "private, max-age=86400")
+}));
+
+io.engine.use(sessionMiddleware);
+io.use((socket, next) => {
+  if (socket.request.session && socket.request.session.allowed === true) return next();
+  next(new Error("Unauthorized"));
+});
+io.on("connection", socket => {
+  socket.join("private-room");
+  socket.on("message:send", raw => {
+    const text = String(raw || "").trim();
+    if (!text || text.length > 2000) return;
+    const createdAt = new Date().toISOString();
+    const result = insertMessage.run("text", text, createdAt);
+    io.to("private-room").emit("message:new", {
+      id: Number(result.lastInsertRowid), kind: "text", body: text, created_at: createdAt
+    });
+  });
+});
+
+app.get("*", (_req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
+server.listen(PORT, () => console.log(`Me & Me is listening on ${PORT}`));
