@@ -5,7 +5,7 @@
   "description": "A two-person password-protected private chat room",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=20.0.0 <22.0.0" },
   "dependencies": {
     "connect-sqlite3": "^0.9.15",
     "express": "^4.21.2",
