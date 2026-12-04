@@ -10,6 +10,7 @@ const chatError = $("chatError");
 const identityError = $("identityError");
 
 const IDENTITY_KEY = "meandme_identity";
+
 let socket = null;
 let myIdentity = localStorage.getItem(IDENTITY_KEY);
 
@@ -18,8 +19,13 @@ async function api(url, options = {}) {
     credentials: "same-origin",
     ...options
   });
+
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Something went wrong.");
+
+  if (!response.ok) {
+    throw new Error(data.error || "Something went wrong.");
+  }
+
   return data;
 }
 
@@ -27,6 +33,7 @@ function showIdentity() {
   identityView.hidden = false;
   loginView.hidden = true;
   chatView.hidden = true;
+
   if (socket) socket.disconnect();
 }
 
@@ -34,8 +41,10 @@ function showLogin() {
   identityView.hidden = true;
   loginView.hidden = false;
   chatView.hidden = true;
+
   $("selectedIdentity").textContent =
     myIdentity === "Heart" ? "❤️ Heart" : "🍫 Chocolate";
+
   if (socket) socket.disconnect();
 }
 
@@ -43,13 +52,16 @@ function showChat() {
   identityView.hidden = true;
   loginView.hidden = true;
   chatView.hidden = false;
+
   connectSocket();
 }
 
 async function saveIdentity(identity) {
   await api("/api/identity", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json"
+    },
     body: JSON.stringify({ identity })
   });
 }
@@ -61,8 +73,23 @@ function stamp(value) {
   });
 }
 
+function removeMessage(id) {
+  const item = messagesEl.querySelector(`[data-id="${id}"]`);
+
+  if (item) item.remove();
+
+  if (!messagesEl.querySelector(".bubble")) {
+    const empty = document.createElement("div");
+    empty.className = "empty";
+    empty.textContent = "Your conversation starts here. ✨";
+    messagesEl.appendChild(empty);
+  }
+}
+
 function renderMessage(message) {
-  if (messagesEl.querySelector(`[data-id="${message.id}"]`)) return;
+  if (messagesEl.querySelector(`[data-id="${message.id}"]`)) {
+    return;
+  }
 
   const empty = messagesEl.querySelector(".empty");
   if (empty) empty.remove();
@@ -71,13 +98,19 @@ function renderMessage(message) {
   const isMine = sender === myIdentity;
 
   const item = document.createElement("div");
+
   item.className =
-    "bubble " + (isMine ? "outgoing" : "incoming") +
+    "bubble " +
+    (isMine ? "outgoing" : "incoming") +
     (message.kind === "photo" ? " photo" : "");
+
+  item.dataset.id = message.id;
 
   const name = document.createElement("span");
   name.className = "sender-name";
-  name.textContent = sender === "Heart" ? "❤️ Heart" : "🍫 Chocolate";
+  name.textContent =
+    sender === "Heart" ? "❤️ Heart" : "🍫 Chocolate";
+
   item.appendChild(name);
 
   if (message.kind === "photo") {
@@ -93,18 +126,51 @@ function renderMessage(message) {
     item.appendChild(body);
   }
 
+  const bottom = document.createElement("div");
+  bottom.className = "message-bottom";
+
   const time = document.createElement("span");
   time.className = "time";
   time.textContent = stamp(message.created_at);
-  item.appendChild(time);
 
-  item.dataset.id = message.id;
+  const deleteButton = document.createElement("button");
+  deleteButton.type = "button";
+  deleteButton.className = "delete-message";
+  deleteButton.textContent = "🗑️";
+  deleteButton.title = "Delete message or photo";
+
+  deleteButton.addEventListener("click", async () => {
+    const confirmed = confirm(
+      "Delete this message or photo for both of you?"
+    );
+
+    if (!confirmed) return;
+
+    deleteButton.disabled = true;
+
+    try {
+      await api(`/api/messages/${message.id}`, {
+        method: "DELETE"
+      });
+
+      removeMessage(message.id);
+    } catch (error) {
+      chatError.textContent = error.message;
+      deleteButton.disabled = false;
+    }
+  });
+
+  bottom.appendChild(time);
+  bottom.appendChild(deleteButton);
+  item.appendChild(bottom);
+
   messagesEl.appendChild(item);
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
 async function loadMessages() {
   const messages = await api("/api/messages");
+
   messagesEl.replaceChildren();
 
   if (!messages.length) {
@@ -130,6 +196,10 @@ function connectSocket() {
     renderMessage(message);
   });
 
+  socket.on("message:deleted", data => {
+    removeMessage(data.id);
+  });
+
   socket.on("connect_error", () => {
     chatError.textContent = "Reconnecting... Please wait.";
   });
@@ -137,6 +207,7 @@ function connectSocket() {
 
 async function enterWithIdentity(identity) {
   identityError.textContent = "";
+
   myIdentity = identity;
   localStorage.setItem(IDENTITY_KEY, identity);
 
@@ -165,7 +236,10 @@ $("chooseChocolate").addEventListener("click", () => {
 
 $("togglePassword").addEventListener("click", () => {
   const input = $("password");
-  input.type = input.type === "password" ? "text" : "password";
+
+  input.type =
+    input.type === "password" ? "text" : "password";
+
   $("togglePassword").textContent =
     input.type === "password" ? "Show" : "Hide";
 });
@@ -174,17 +248,25 @@ $("loginForm").addEventListener("submit", async event => {
   event.preventDefault();
   loginError.textContent = "";
 
-  const button = event.currentTarget.querySelector("button[type=submit]");
+  const button = event.currentTarget.querySelector(
+    "button[type=submit]"
+  );
+
   button.disabled = true;
 
   try {
     await api("/api/login", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: $("password").value })
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        password: $("password").value
+      })
     });
 
     $("password").value = "";
+
     await saveIdentity(myIdentity);
     await loadMessages();
     showChat();
@@ -204,20 +286,24 @@ $("composer").addEventListener("submit", event => {
   if (!text) return;
 
   if (!socket || !socket.connected) {
-    chatError.textContent = "Connecting... Please try again in a moment.";
+    chatError.textContent =
+      "Connecting... Please try again in a moment.";
     return;
   }
 
   socket.emit("message:send", text);
+
   input.value = "";
   input.focus();
 });
 
 $("photoInput").addEventListener("change", async event => {
   const file = event.target.files[0];
+
   if (!file) return;
 
   chatError.textContent = "";
+
   const form = new FormData();
   form.append("photo", file);
 
@@ -235,7 +321,9 @@ $("photoInput").addEventListener("change", async event => {
 
 $("logout").addEventListener("click", async () => {
   try {
-    await api("/api/logout", { method: "POST" });
+    await api("/api/logout", {
+      method: "POST"
+    });
   } catch (error) {
     chatError.textContent = error.message;
     return;
@@ -248,7 +336,10 @@ $("logout").addEventListener("click", async () => {
   try {
     const state = await api("/api/session");
 
-    if (myIdentity && !["Heart", "Chocolate"].includes(myIdentity)) {
+    if (
+      myIdentity &&
+      !["Heart", "Chocolate"].includes(myIdentity)
+    ) {
       localStorage.removeItem(IDENTITY_KEY);
       myIdentity = null;
     }
@@ -269,7 +360,8 @@ $("logout").addEventListener("click", async () => {
     }
   } catch (error) {
     showIdentity();
-    identityError.textContent = "Please refresh and try again.";
+    identityError.textContent =
+      "Please refresh and try again.";
   }
 })();
-        
+    
