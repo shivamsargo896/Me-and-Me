@@ -188,9 +188,13 @@ function connectSocket() {
 
   socket = io();
 
-  socket.on("connect", () => {
-    chatError.textContent = "";
+socket.on("connect", () => {
+  chatError.textContent = "";
+
+  loadMessages().catch(error => {
+    chatError.textContent = error.message;
   });
+});
 
   socket.on("message:new", message => {
     renderMessage(message);
