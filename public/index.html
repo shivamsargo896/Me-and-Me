@@ -1,13 +1,53 @@
+
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Me & Me</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <h1>Me & Me ❤️</h1>
-  <p>Our private little world.</p>
-  <input id="password" type="password" placeholder="Enter password">
-  <button onclick="alert('Welcome to Me & Me ❤️')">Enter</button>
+  <main class="shell">
+    <section class="login-card" id="loginView">
+      <div class="mark">M <span>&</span> M</div>
+      <p class="eyebrow">A PRIVATE LITTLE WORLD</p>
+      <h1>Me & Me</h1>
+      <p class="sub">Just two people, one little space.</p>
+      <form id="loginForm">
+        <label for="password">Shared password</label>
+        <div class="password-wrap">
+          <input id="password" type="password" placeholder="Enter password" required>
+          <button class="show-pass" id="togglePassword" type="button">Show</button>
+        </div>
+        <button class="primary" type="submit">Enter <span>→</span></button>
+        <p class="error" id="loginError"></p>
+      </form>
+      <p class="tiny">ONLY YOU TWO KNOW THIS PLACE</p>
+    </section>
+
+    <section class="chat-card" id="chatView" hidden>
+      <header class="chat-header">
+        <div class="avatar">M&M</div>
+        <div class="heading">
+          <h1>Me & Me</h1>
+          <p><i></i> Our private space</p>
+        </div>
+        <button class="logout" id="logout">Lock</button>
+      </header>
+      <div class="welcome"> <span>✦</span> Welcome to our little world <span>✦</span></div>
+      <div class="messages" id="messages"></div>
+      <p class="error chat-error" id="chatError"></p>
+      <form class="composer" id="composer">
+        <label class="attach" for="photoInput">+</label>
+        <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <input id="messageInput" type="text" placeholder="Write a message..." maxlength="2000" autocomplete="off">
+        <button class="send" type="submit">➤</button>
+      </form>
+      <p class="footnote">A little world, just for us ♥</p>
+    </section>
+  </main>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>
