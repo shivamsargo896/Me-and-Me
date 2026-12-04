@@ -4,16 +4,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Me & Me</title>
+  <meta name="theme-color" content="#f8f3f1">
+  <title>Me & Me ❤️🍫</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <main class="shell">
-    <section class="login-card" id="loginView">
+
+    <section class="login-card" id="identityView">
       <div class="mark">M <span>&</span> M</div>
       <p class="eyebrow">A PRIVATE LITTLE WORLD</p>
-      <h1>Me & Me</h1>
-      <p class="sub">Just two people, one little space.</p>
+      <h1>Who's here?</h1>
+      <p class="sub">Choose your identity to enter our little world.</p>
+
+      <div class="identity-options">
+        <button type="button" class="identity-choice" id="chooseHeart">
+          <span class="identity-emoji">❤️</span>
+          <strong>Heart</strong>
+          <small>One half of us</small>
+        </button>
+
+        <button type="button" class="identity-choice" id="chooseChocolate">
+          <span class="identity-emoji">🍫</span>
+          <strong>Chocolate</strong>
+          <small>The sweetest half</small>
+        </button>
+      </div>
+      <p class="error" id="identityError"></p>
+      <p class="tiny">TWO PEOPLE · ONE LITTLE UNIVERSE</p>
+    </section>
+
+    <section class="login-card" id="loginView" hidden>
+      <div class="mark">M <span>&</span> M</div>
+      <p class="eyebrow">WELCOME BACK</p>
+      <h1 id="selectedIdentity">❤️ Heart</h1>
+      <p class="sub">Enter our shared password.</p>
       <form id="loginForm">
         <label for="password">Shared password</label>
         <div class="password-wrap">
@@ -30,22 +55,27 @@
       <header class="chat-header">
         <div class="avatar">M&M</div>
         <div class="heading">
-          <h1>Me & Me</h1>
+          <h1>Heart ❤️ & Chocolate 🍫</h1>
           <p><i></i> Our private space</p>
         </div>
         <button class="logout" id="logout">Lock</button>
       </header>
-      <div class="welcome"> <span>✦</span> Welcome to our little world <span>✦</span></div>
+
+      <div class="welcome">✦ Welcome to our little world ✦</div>
       <div class="messages" id="messages"></div>
       <p class="error chat-error" id="chatError"></p>
+
       <form class="composer" id="composer">
         <label class="attach" for="photoInput">+</label>
-        <input id="photoInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        <input id="messageInput" type="text" placeholder="Write a message..." maxlength="2000" autocomplete="off">
+        <input id="photoInput" type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <input id="messageInput" type="text"
+          placeholder="Write a message..." maxlength="2000" autocomplete="off">
         <button class="send" type="submit">➤</button>
       </form>
       <p class="footnote">A little world, just for us ♥</p>
     </section>
+
   </main>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/app.js"></script>
