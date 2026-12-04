@@ -27,6 +27,7 @@ if (!CHAT_PASSWORD || CHAT_PASSWORD.length < 8) {
   console.error("Set CHAT_PASSWORD to a value at least 8 characters long.");
   process.exit(1);
 }
+
 if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
   console.error("Set SESSION_SECRET to a random string at least 32 characters long.");
   process.exit(1);
@@ -48,6 +49,7 @@ db.exec(`
 `);
 
 const columns = db.prepare("PRAGMA table_info(messages)").all();
+
 if (!columns.some(column => column.name === "sender")) {
   db.exec("ALTER TABLE messages ADD COLUMN sender TEXT NOT NULL DEFAULT 'Heart'");
 }
@@ -55,15 +57,28 @@ if (!columns.some(column => column.name === "sender")) {
 const getMessages = db.prepare(
   "SELECT id, kind, body, created_at, sender FROM messages ORDER BY id DESC LIMIT 200"
 );
+
+const getMessage = db.prepare(
+  "SELECT id, kind, body FROM messages WHERE id = ?"
+);
+
 const insertMessage = db.prepare(
   "INSERT INTO messages (kind, body, created_at, sender) VALUES (?, ?, ?, ?)"
+);
+
+const deleteMessage = db.prepare(
+  "DELETE FROM messages WHERE id = ?"
 );
 
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "20kb" }));
 
 const sessionMiddleware = session({
-  store: new SQLiteStore({ db: "sessions.sqlite", dir: DATA_DIR, concurrentDB: true }),
+  store: new SQLiteStore({
+    db: "sessions.sqlite",
+    dir: DATA_DIR,
+    concurrentDB: true
+  }),
   secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
@@ -83,17 +98,23 @@ const loginLimiter = rateLimit({
   limit: 10,
   standardHeaders: "draft-7",
   legacyHeaders: false,
-  message: { error: "Too many attempts. Please wait 15 minutes and try again." }
+  message: {
+    error: "Too many attempts. Please wait 15 minutes and try again."
+  }
 });
 
 const requireAuth = (req, res, next) => {
   if (req.session && req.session.allowed === true) return next();
-  return res.status(401).json({ error: "Please unlock the room first." });
+  return res.status(401).json({
+    error: "Please unlock the room first."
+  });
 };
 
 const requireIdentity = (req, res, next) => {
   if (["Heart", "Chocolate"].includes(req.session.identity)) return next();
-  return res.status(403).json({ error: "Choose your identity first." });
+  return res.status(403).json({
+    error: "Choose your identity first."
+  });
 };
 
 app.use(express.static(path.join(__dirname, "public")));
@@ -111,13 +132,28 @@ app.post("/api/login", loginLimiter, (req, res) => {
   const b = Buffer.from(CHAT_PASSWORD);
   const match = a.length === b.length && crypto.timingSafeEqual(a, b);
 
-  if (!match) return res.status(401).json({ error: "That password isn't correct." });
+  if (!match) {
+    return res.status(401).json({
+      error: "That password isn't correct."
+    });
+  }
 
   req.session.regenerate(err => {
-    if (err) return res.status(500).json({ error: "Could not start a secure session." });
+    if (err) {
+      return res.status(500).json({
+        error: "Could not start a secure session."
+      });
+    }
+
     req.session.allowed = true;
+
     req.session.save(err2 => {
-      if (err2) return res.status(500).json({ error: "Could not save your session." });
+      if (err2) {
+        return res.status(500).json({
+          error: "Could not save your session."
+        });
+      }
+
       res.json({ ok: true });
     });
   });
@@ -125,17 +161,29 @@ app.post("/api/login", loginLimiter, (req, res) => {
 
 app.post("/api/identity", requireAuth, (req, res) => {
   if (["Heart", "Chocolate"].includes(req.session.identity)) {
-    return res.json({ ok: true, identity: req.session.identity });
+    return res.json({
+      ok: true,
+      identity: req.session.identity
+    });
   }
 
   const identity = req.body.identity;
+
   if (!["Heart", "Chocolate"].includes(identity)) {
-    return res.status(400).json({ error: "Choose Heart or Chocolate." });
+    return res.status(400).json({
+      error: "Choose Heart or Chocolate."
+    });
   }
 
   req.session.identity = identity;
+
   req.session.save(err => {
-    if (err) return res.status(500).json({ error: "Could not save your identity." });
+    if (err) {
+      return res.status(500).json({
+        error: "Could not save your identity."
+      });
+    }
+
     res.json({ ok: true, identity });
   });
 });
@@ -146,6 +194,7 @@ app.post("/api/logout", (req, res) => {
       sameSite: "strict",
       secure: process.env.NODE_ENV === "production"
     });
+
     res.json({ ok: true });
   });
 });
@@ -156,6 +205,7 @@ app.get("/api/messages", requireAuth, requireIdentity, (req, res) => {
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+
   filename: (_req, file, cb) => {
     const ext = path.extname(file.originalname || "").toLowerCase();
     cb(null, crypto.randomUUID() + ext);
@@ -164,49 +214,123 @@ const storage = multer.diskStorage({
 
 const upload = multer({
   storage,
-  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  limits: {
+    fileSize: 8 * 1024 * 1024,
+    files: 1
+  },
   fileFilter: (_req, file, cb) => {
     if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.mimetype)) {
       return cb(new Error("Please choose a JPG, PNG, WEBP or GIF image."));
     }
+
     cb(null, true);
   }
 });
 
-app.post("/api/photos", requireAuth, requireIdentity, (req, res, next) => {
-  upload.single("photo")(req, res, err => {
-    if (err) return res.status(400).json({ error: err.message || "Upload failed." });
-    next();
-  });
-}, (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "Choose an image first." });
+app.post(
+  "/api/photos",
+  requireAuth,
+  requireIdentity,
+  (req, res, next) => {
+    upload.single("photo")(req, res, err => {
+      if (err) {
+        return res.status(400).json({
+          error: err.message || "Upload failed."
+        });
+      }
 
-  const url = "/uploads/" + req.file.filename;
-  const createdAt = new Date().toISOString();
-  const sender = req.session.identity;
-  const result = insertMessage.run("photo", url, createdAt, sender);
+      next();
+    });
+  },
+  (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        error: "Choose an image first."
+      });
+    }
 
-  const message = {
-    id: Number(result.lastInsertRowid),
-    kind: "photo",
-    body: url,
-    created_at: createdAt,
-    sender
-  };
+    const url = "/uploads/" + req.file.filename;
+    const createdAt = new Date().toISOString();
+    const sender = req.session.identity;
 
-  io.to("private-room").emit("message:new", message);
-  res.json(message);
-});
+    const result = insertMessage.run(
+      "photo",
+      url,
+      createdAt,
+      sender
+    );
 
-app.use("/uploads", requireAuth, express.static(UPLOAD_DIR, {
-  fallthrough: false,
-  setHeaders: res => res.setHeader("Cache-Control", "private, max-age=86400")
-}));
+    const message = {
+      id: Number(result.lastInsertRowid),
+      kind: "photo",
+      body: url,
+      created_at: createdAt,
+      sender
+    };
+
+    io.to("private-room").emit("message:new", message);
+    res.json(message);
+  }
+);
+
+// Delete any message or photo from the shared chat
+app.delete(
+  "/api/messages/:id",
+  requireAuth,
+  requireIdentity,
+  (req, res) => {
+    const id = Number(req.params.id);
+
+    if (!Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({
+        error: "Invalid message."
+      });
+    }
+
+    const message = getMessage.get(id);
+
+    if (!message) {
+      return res.status(404).json({
+        error: "Message not found. It may already be deleted."
+      });
+    }
+
+    deleteMessage.run(id);
+
+    if (message.kind === "photo" && message.body.startsWith("/uploads/")) {
+      const filename = path.basename(message.body);
+      const filePath = path.join(UPLOAD_DIR, filename);
+
+      fs.unlink(filePath, err => {
+        if (err && err.code !== "ENOENT") {
+          console.error("Could not delete photo file:", err.message);
+        }
+      });
+    }
+
+    io.to("private-room").emit("message:deleted", { id });
+    res.json({ ok: true, id });
+  }
+);
+
+app.use(
+  "/uploads",
+  requireAuth,
+  express.static(UPLOAD_DIR, {
+    fallthrough: false,
+    setHeaders: res => {
+      res.setHeader("Cache-Control", "private, max-age=86400");
+    }
+  })
+);
 
 io.engine.use(sessionMiddleware);
 
 io.use((socket, next) => {
-  if (socket.request.session && socket.request.session.allowed === true) return next();
+  if (socket.request.session && socket.request.session.allowed === true) {
+    return next();
+  }
+
   next(new Error("Unauthorized"));
 });
 
@@ -216,13 +340,21 @@ io.on("connection", socket => {
   socket.on("message:send", raw => {
     const sessionData = socket.request.session;
     const sender = sessionData && sessionData.identity;
+
     if (!["Heart", "Chocolate"].includes(sender)) return;
 
     const text = String(raw || "").trim();
+
     if (!text || text.length > 2000) return;
 
     const createdAt = new Date().toISOString();
-    const result = insertMessage.run("text", text, createdAt, sender);
+
+    const result = insertMessage.run(
+      "text",
+      text,
+      createdAt,
+      sender
+    );
 
     io.to("private-room").emit("message:new", {
       id: Number(result.lastInsertRowid),
@@ -238,5 +370,7 @@ app.get("*", (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-server.listen(PORT, () => console.log(`Me & Me is listening on ${PORT}`));
-  
+server.listen(PORT, () => {
+  console.log(`Me & Me is listening on ${PORT}`);
+});
+        
