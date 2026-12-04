@@ -131,3 +131,28 @@
     max-width: 86%;
   }
 }
+.message-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 5px;
+}
+
+.delete-message {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 2px 4px;
+  opacity: 0.65;
+}
+
+.delete-message:hover {
+  opacity: 1;
+}
+
+.delete-message:disabled {
+  opacity: 0.3;
+  cursor: wait;
+}
